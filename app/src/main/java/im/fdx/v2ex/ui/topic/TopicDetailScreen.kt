@@ -1,7 +1,5 @@
 package im.fdx.v2ex.ui.topic
 
-import androidx.compose.animation.*
-import androidx.compose.animation.core.tween
 import android.content.ClipData
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -26,7 +24,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -37,13 +34,10 @@ import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.fromHtml
 import coil.compose.AsyncImage
 import im.fdx.v2ex.R
-import im.fdx.v2ex.ui.main.TopicItem
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.MoreVert
@@ -51,20 +45,20 @@ import androidx.compose.material.icons.filled.Share
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.ClipEntry
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import im.fdx.v2ex.data.network.NetManager
 import im.fdx.v2ex.data.network.removeVia
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
-import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.TextRange
 import im.fdx.v2ex.ui.common.HtmlText
+import im.fdx.v2ex.utils.UserStore
+import im.fdx.v2ex.pref
+import kotlinx.coroutines.delay
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 
 
 
@@ -91,6 +85,7 @@ fun TopicDetailScreen(
             val topic = topicList[page]
             TopicDetailContent(
                 topicId = topic.id,
+                isCurrent = pagerState.settledPage == page,
                 initialTopic = topic,
                 onBackClick = onBackClick,
                 onMemberClick = onMemberClick,
@@ -112,10 +107,18 @@ fun TopicDetailScreen(
     }
 }
 
+private data class ReplyReturnPoint(
+    val sourceId: String,
+    val floor: Int,
+    val topReplyId: String?,
+    val offset: Int
+)
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TopicDetailContent(
     topicId: String,
+    isCurrent: Boolean = true,
     initialTopic: Topic?,
     onBackClick: () -> Unit,
     onMemberClick: (String?) -> Unit,
@@ -123,19 +126,23 @@ fun TopicDetailContent(
     onLoginClick: () -> Unit,
     onImageClick: (List<String>, Int) -> Unit
 ) {
-    val viewModel: TopicDetailViewModel = viewModel(key = "topic_$topicId")
-    var replyText by remember { mutableStateOf(TextFieldValue("")) }
+    val user by UserStore.user.collectAsState()
+    val account = user?.username.orEmpty()
+    val viewModel: TopicDetailViewModel = viewModel(key = "topic_${account}_$topicId")
+    val draft = rememberReplyDraft(account, topicId)
     var selectedReply by remember { mutableStateOf<Reply?>(null) }
     var showReplySheet by remember { mutableStateOf(false) }
     var showUserRepliesSheet by remember { mutableStateOf(false) }
     var quotedReply by remember { mutableStateOf<Reply?>(null) }
     var showQuoteSheet by remember { mutableStateOf(false) }
     var showReportSheet by remember { mutableStateOf(false) }
-    var replyToThank by remember { mutableStateOf<Reply?>(null) }
+    var quoteSource by remember { mutableStateOf<Reply?>(null) }
+    var returnPoint by remember { mutableStateOf<ReplyReturnPoint?>(null) }
+    var highlightedId by remember { mutableStateOf<String?>(null) }
     val sheetState = rememberModalBottomSheetState()
     val reportSheetState = rememberModalBottomSheetState()
     val clipboardManager = LocalClipboard.current
-    LaunchedEffect(topicId) {
+    LaunchedEffect(viewModel) {
         viewModel.init(topicId, initialTopic)
     }
 
@@ -146,12 +153,37 @@ fun TopicDetailContent(
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val focusRequester = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val startReply: (Reply) -> Unit = { reply ->
+        val name = reply.member?.username
+        if (!draft.sending && !name.isNullOrBlank()) {
+            draft.target = ReplyTarget(name, reply.getRowNum())
+            focusRequester.requestFocus()
+            keyboard?.show()
+        }
+    }
+
+    // A neighboring page can be composed before it is actually opened.
+    val loadedTopic = uiState.topic
+    LaunchedEffect(isCurrent, account, topicId, uiState.hasLoaded, loadedTopic?.replies) {
+        if (isCurrent && uiState.hasLoaded && !loadedTopic?.title.isNullOrBlank()) {
+            topicReadHistory.markRead(account, topicId, loadedTopic.replies ?: 0)
+        }
+    }
+    LaunchedEffect(highlightedId) {
+        if (highlightedId != null) {
+            delay(1800)
+            highlightedId = null
+        }
+    }
 
     val loginActionStr = stringResource(R.string.login)
     val missingReplyMessage = stringResource(R.string.referenced_reply_unavailable)
     val openMention: (Reply, String, Int?) -> Unit = { source, username, floor ->
         val found = viewModel.findMentionedReply(source.id, username, floor)
         if (found != null) {
+            // Following another @ in the preview must keep the original reading position.
+            if (!showQuoteSheet) quoteSource = source
             quotedReply = found
             showQuoteSheet = true
         } else {
@@ -168,7 +200,7 @@ fun TopicDetailContent(
     val toastIgnoreReplySuccess = stringResource(R.string.toast_ignore_reply_success)
     val toastThankReplySuccess = stringResource(R.string.toast_thank_reply_success)
     
-    LaunchedEffect(Unit) {
+    LaunchedEffect(viewModel) {
         viewModel.events.collect { event ->
             val message = when (event) {
                 TopicDetailEvent.PostReplySuccess -> toastPostReplySuccess
@@ -200,11 +232,8 @@ fun TopicDetailContent(
         }
     }
 
-    var isInputFocused by remember { mutableStateOf(false) }
-    val isImeVisible = WindowInsets.ime.asPaddingValues().calculateBottomPadding() > 0.dp
-
     // Infinite Scroll
-    LaunchedEffect(listState) {
+    LaunchedEffect(listState, viewModel) {
         snapshotFlow { listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index }
             .filter { index ->
                 index != null && index >= uiState.replies.size - 2 && !uiState.isLoading && !uiState.isEnd && uiState.replies.isNotEmpty()
@@ -237,6 +266,32 @@ fun TopicDetailContent(
                     }
                 },
                 actions = {
+                    returnPoint?.let { point ->
+                        FilledTonalButton(
+                            onClick = {
+                                val sourceIndex = uiState.replies.indexOfFirst { it.id == point.sourceId }
+                                val topIndex = uiState.replies.indexOfFirst { it.id == point.topReplyId }
+                                returnPoint = null
+                                if (sourceIndex >= 0) {
+                                    scope.launch {
+                                        if (point.topReplyId == null || topIndex >= 0) {
+                                            listState.scrollToItem(topIndex + 1, point.offset)
+                                        } else {
+                                            listState.scrollToItem(sourceIndex + 1)
+                                        }
+                                        highlightedId = point.sourceId
+                                    }
+                                } else {
+                                    scope.launch { snackbarHostState.showSnackbar(missingReplyMessage) }
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 12.dp)
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Undo, null, Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(stringResource(R.string.return_to_reply, point.floor))
+                        }
+                    }
                     IconButton(onClick = { showMoreActions = true }) {
                         Icon(
                             imageVector = Icons.Default.MoreVert,
@@ -390,19 +445,16 @@ fun TopicDetailContent(
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
         bottomBar = {
             BottomReplyInput(
-                value = replyText,
-                onValueChange = { replyText = it },
-                onSend = { content ->
-                    if (im.fdx.v2ex.utils.verifyLogin(context, snackbarHostState, scope,
-                            actionLabel = loginActionStr,
-                            onLoginClick = onLoginClick)) {
-
-
-                        viewModel.postReply(content)
-                    }
-                },
+                draft = draft,
                 focusRequester = focusRequester,
-                onFocusChanged = { isInputFocused = it }
+                onSend = {
+                    if (im.fdx.v2ex.utils.verifyLogin(
+                            context, snackbarHostState, scope, loginActionStr, onLoginClick
+                        )
+                    ) {
+                        viewModel.postReply(draft, pref.getBoolean("pref_add_row", false))
+                    }
+                }
             )
         }
     ) { innerPadding ->
@@ -561,14 +613,8 @@ fun TopicDetailContent(
                             ReplyItem(
                                 reply = reply,
                                 onMemberClick = { onMemberClick(it ?: "") },
-                                onReplyClick = {
-                                    val text = "@${it.member?.username} "
-                                    replyText = TextFieldValue(
-                                        text = text,
-                                        selection = TextRange(text.length)
-                                    )
-                                    focusRequester.requestFocus()
-                                },
+                                onReplyClick = startReply,
+                                highlighted = highlightedId == reply.id,
                                 onThankClick = {
                                     if (im.fdx.v2ex.utils.verifyLogin(
                                             context,
@@ -618,24 +664,6 @@ fun TopicDetailContent(
                 )
             }
 
-            // Dimming Overlay
-            if (isImeVisible) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(
-                            top = innerPadding.calculateTopPadding(),
-                            bottom = innerPadding.calculateBottomPadding()
-                        )
-                        .background(Color.Black.copy(alpha = 0.4f))
-                        .clickable(
-                            interactionSource = remember { MutableInteractionSource() },
-                            indication = null
-                        ) {
-                            focusManager.clearFocus()
-                        }
-                )
-            }
         }
 
         if (showReplySheet) {
@@ -665,13 +693,7 @@ fun TopicDetailContent(
                             )
                         },
                         modifier = Modifier.clickable {
-                            currentReply?.let {
-                                val text = "@${it.member?.username} "
-                                replyText = TextFieldValue(
-                                    text = text,
-                                    selection = TextRange(text.length)
-                                )
-                            }
+                            currentReply?.let(startReply)
                             showReplySheet = false
                         }
                     )
@@ -900,9 +922,23 @@ fun TopicDetailContent(
                                 TextButton(
                                     onClick = {
                                         showQuoteSheet = false
+                                        if (showUserRepliesSheet) {
+                                            showUserRepliesSheet = false
+                                            viewModel.clearFilter()
+                                        }
                                         val index = uiState.replies.indexOfFirst { it.id == reference.id }
                                         if (index >= 0) {
-                                            scope.launch { listState.animateScrollToItem(index + 1) }
+                                            quoteSource?.let { source ->
+                                                val top = uiState.replies.getOrNull(listState.firstVisibleItemIndex - 1)
+                                                returnPoint = ReplyReturnPoint(
+                                                    source.id, source.getRowNum(), top?.id,
+                                                    listState.firstVisibleItemScrollOffset
+                                                )
+                                            }
+                                            scope.launch {
+                                                listState.animateScrollToItem(index + 1)
+                                                highlightedId = reference.id
+                                            }
                                         }
                                     },
                                     enabled = uiState.replies.any { it.id == reference.id },
@@ -921,71 +957,91 @@ fun TopicDetailContent(
 
 
 @Composable
-fun BottomReplyInput(
-    value: TextFieldValue,
-    onValueChange: (TextFieldValue) -> Unit,
-    onSend: (String) -> Unit,
+private fun BottomReplyInput(
+    draft: ReplyDraft,
     focusRequester: FocusRequester,
-    onFocusChanged: (Boolean) -> Unit
+    onSend: () -> Unit
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surface,
-        modifier = Modifier
-            .fillMaxWidth()
-            .windowInsetsPadding(WindowInsets.navigationBars)
+        modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding()
     ) {
         Column {
-            HorizontalDivider(
-                thickness = 0.5.dp,
-                color = Color.LightGray.copy(alpha = 0.5f)
-            )
+            HorizontalDivider(thickness = 0.5.dp, color = MaterialTheme.colorScheme.outlineVariant)
+            draft.target?.let { target ->
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.Reply, null,
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = if (target.floor > 0) {
+                            stringResource(R.string.reply_to_floor, target.floor, target.username)
+                        } else {
+                            stringResource(R.string.reply_to_user, target.username)
+                        },
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(start = 6.dp)
+                    )
+                    IconButton(
+                        onClick = { draft.target = null },
+                        enabled = !draft.sending,
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(Icons.Default.Close, stringResource(R.string.remove_reply_target), Modifier.size(18.dp))
+                    }
+                }
+            }
+            if (draft.failed) {
+                Text(
+                    stringResource(R.string.reply_send_failed),
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                )
+            }
             Row(
-                modifier = Modifier
-                    .padding(8.dp)
-                    .fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().padding(
+                    start = 8.dp, end = 8.dp, bottom = 8.dp,
+                    top = if (draft.target == null) 8.dp else 0.dp
+                ),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TextField(
-                    value = value,
-                    onValueChange = onValueChange,
-                    modifier = Modifier
-                        .weight(1f)
-                        .focusRequester(focusRequester)
-                        .onFocusChanged { onFocusChanged(it.isFocused) },
+                    value = draft.text,
+                    onValueChange = { draft.text = it },
+                    readOnly = draft.sending,
+                    modifier = Modifier.weight(1f).focusRequester(focusRequester),
                     maxLines = 3,
                     shape = RoundedCornerShape(24.dp),
                     colors = TextFieldDefaults.colors(
                         focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
                         unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
                         focusedIndicatorColor = Color.Transparent,
-                        unfocusedIndicatorColor = Color.Transparent,
+                        unfocusedIndicatorColor = Color.Transparent
                     ),
                     placeholder = { Text(stringResource(R.string.post_reply_hint)) }
                 )
                 Spacer(modifier = Modifier.width(8.dp))
                 IconButton(
-                    onClick = {
-                        if (value.text.isNotBlank()) {
-                            onSend(value.text)
-                            onValueChange(TextFieldValue(""))
-                        }
-                    },
-                    enabled = value.text.isNotBlank()
+                    onClick = onSend,
+                    enabled = draft.text.isNotBlank() && !draft.sending,
+                    colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.primary)
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.Send,
-                        contentDescription = "Send",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
+                    if (draft.sending) {
+                        CircularProgressIndicator(Modifier.size(20.dp), strokeWidth = 2.dp)
+                    } else {
+                        Icon(Icons.AutoMirrored.Filled.Send, stringResource(R.string.post_reply))
+                    }
                 }
             }
         }
     }
 }
-
-
-
-
-
-

@@ -23,6 +23,7 @@ import im.fdx.v2ex.ui.settings.MyTab
 import im.fdx.v2ex.utils.Keys
 import androidx.core.os.bundleOf
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.SecondaryScrollableTabRow
@@ -185,29 +186,25 @@ fun MainScreen(
                     },
                     actions = {
                         IconButton(onClick = onSearchClick) {
-                             Icon(
-                                  imageVector = Icons.Default.Search,
-                                  contentDescription = searchStr,
-                                  tint = MaterialTheme.colorScheme.primary
-                             )
+                            Icon(Icons.Default.Search, searchStr, tint = MaterialTheme.colorScheme.primary)
+                        }
+                        IconButton(onClick = {
+                            if (im.fdx.v2ex.utils.verifyLogin(
+                                    context, snackbarHostState, coroutineScope, loginActionStr,
+                                    onLoginClick = { onMenuClick("login") }
+                                )
+                            ) {
+                                onNewTopicClick()
+                            }
+                        }) {
+                            Icon(
+                                Icons.Default.Add,
+                                contentDescription = stringResource(R.string.new_topic),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
                         }
                     },
                     scrollBehavior = scrollBehavior
-                )
-            },
-            floatingActionButton = {
-                im.fdx.v2ex.ui.common.PostTopicFAB(
-                    onClick = {
-                        if (im.fdx.v2ex.utils.verifyLogin(
-                                context = context,
-                                snackbarHostState = snackbarHostState,
-                                scope = coroutineScope,
-                                actionLabel = loginActionStr,
-                                onLoginClick = { onMenuClick("login") }
-                            )) {
-                            onNewTopicClick()
-                        }
-                    }
                 )
             }
         ) { innerPadding ->

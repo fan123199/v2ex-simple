@@ -1,53 +1,35 @@
 package im.fdx.v2ex.ui.topic
 
-import im.fdx.v2ex.data.model.Topic
-import androidx.compose.foundation.Image
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.combinedClickable
-import androidx.compose.material3.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.outlined.ChatBubbleOutline
+import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.fromHtml
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.text.ClickableText
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.layout.LayoutCoordinates
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLinkStyles
-import androidx.compose.ui.text.TextLayoutResult
-import im.fdx.v2ex.utils.extensions.findRownum
-import coil.compose.AsyncImage
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
 import im.fdx.v2ex.R
 import im.fdx.v2ex.data.model.Reply
-import im.fdx.v2ex.utils.extensions.logd
 import im.fdx.v2ex.ui.common.HtmlText
-
-// import im.fdx.v2ex.ui.helper.GoodTextView // Assuming we might use AndroidView for content for now
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -59,8 +41,14 @@ fun ReplyItem(
     onLongClick: (Reply) -> Unit,
     onMentionClick: (String, Int?) -> Unit,
     onImageClick: (List<String>, Int) -> Unit = { _, _ -> },
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    highlighted: Boolean = false
 ) {
+    val background by animateColorAsState(
+        if (highlighted) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.background,
+        animationSpec = tween(260),
+        label = "Reference highlight"
+    )
     val interactionModifier = if (enabled) {
         Modifier.combinedClickable(
             onClick = { onReplyClick(reply) },
@@ -84,23 +72,21 @@ fun ReplyItem(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.background)
+            .background(background)
             .then(interactionModifier)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 12.dp, end = 12.dp,  top = 12.dp)
+                .padding(start = 12.dp, end = 12.dp, top = 12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.Top
             ) {
-                // Avatar
-                // Avatar using Coil AsyncImage
                 AsyncImage(
                     model = reply.member?.avatarNormalUrl,
-                    contentDescription = "Avatar",
+                    contentDescription = stringResource(R.string.it_is_avatar),
                     contentScale = ContentScale.Crop,
                     modifier = avatarModifier
                 )
@@ -109,35 +95,44 @@ fun ReplyItem(
 
                 Column(modifier = Modifier.weight(1f)) {
                     Row(
+                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = reply.member?.username ?: "",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontWeight = FontWeight.Bold
-                        )
-
-                        if (reply.isLouzu) {
-                            Spacer(modifier = Modifier.width(4.dp))
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
                             Text(
-                                text = "OP",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .border(
-                                        width = 0.5.dp,
-                                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
-                                        shape = RoundedCornerShape(2.dp)
-                                    )
-                                    .padding(horizontal = 4.dp, vertical = 0.dp)
+                                text = reply.member?.username ?: "",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
                             )
+
+                            if (reply.isLouzu) {
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "OP",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .border(
+                                            width = 0.5.dp,
+                                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.5f),
+                                            shape = RoundedCornerShape(2.dp)
+                                        )
+                                        .padding(horizontal = 4.dp, vertical = 0.dp)
+                                )
+                            }
                         }
 
-                        Spacer(modifier = Modifier.weight(1f))
+                        Spacer(modifier = Modifier.width(8.dp))
 
                         Text(
-                            text = reply.createdOriginal, // Or calculate logic
+                            text = reply.createdOriginal,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -162,22 +157,31 @@ fun ReplyItem(
                         onMentionClick = onMentionClick
                     )
 
-                    Spacer(modifier = Modifier.height(8.dp))
-
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 32.dp),
                         horizontalArrangement = Arrangement.End,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        if (enabled) {
+                            Icon(
+                                imageVector = Icons.Outlined.ChatBubbleOutline,
+                                contentDescription = stringResource(R.string.reply),
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .clickable(role = Role.Button) { onReplyClick(reply) }
+                                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                                    .size(16.dp)
+                            )
+                        }
                         Row(
                             modifier = (if (enabled) Modifier.clickable { onThankClick(reply) } else Modifier)
-                                .padding(4.dp),
+                                .padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
                                 imageVector = if (reply.isThanked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                                contentDescription = "Thanks",
-                                tint = if (reply.isThanked) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary,
+                                contentDescription = stringResource(R.string.thanks),
+                                tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(16.dp)
                             )
                             if (reply.thanks > 0) {
@@ -197,5 +201,3 @@ fun ReplyItem(
         }
     }
 }
-
-

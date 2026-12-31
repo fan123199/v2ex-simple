@@ -27,6 +27,7 @@ import org.json.JSONObject
 
 data class TopicDetailUiState(
     val topic: Topic? = null,
+    val hasLoaded: Boolean = false,
     val replies: List<Reply> = emptyList(),
     val isLoading: Boolean = false,
     val error: String? = null,
@@ -72,6 +73,7 @@ class TopicDetailViewModel : ViewModel() {
     private var topicId: String = ""
 
     fun init(id: String, initialTopic: Topic?) {
+        if (id == topicId && (_uiState.value.isLoading || _uiState.value.hasLoaded)) return
         this.topicId = id
         if (initialTopic != null) {
             _uiState.update { it.copy(topic = initialTopic) }
@@ -95,31 +97,39 @@ class TopicDetailViewModel : ViewModel() {
         fetchReplies(nextPage, isRefresh = false)
     }
 
-    fun postReply(content: String) {
+    internal fun postReply(draft: ReplyDraft, includeFloor: Boolean) {
+        val content = draft.beginSend(includeFloor) ?: return
         val token = _uiState.value.token
-        if (token == null) {
-            _uiState.update { it.copy(error = "No token found, please refresh") }
+        if (token.isNullOrBlank() || token == "0") {
+            draft.finishSend(false)
             return
         }
         val requestBody = FormBody.Builder()
             .add("content", content)
             .add("once", token)
             .build()
-
         val url = "${NetManager.HTTPS_V2EX_BASE}/t/$topicId"
-        HttpHelper.OK_CLIENT.newCall(Request.Builder().url(url).post(requestBody).build()).enqueue(object : Callback {
+        val request = Request.Builder()
+            .url(url)
+            .header("Origin", NetManager.HTTPS_V2EX_BASE)
+            .header("Referer", url)
+            .post(requestBody)
+            .build()
+
+        HttpHelper.OK_CLIENT.newCall(request).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
-                 _uiState.update { it.copy(error = "Failed to post reply: ${e.message}") }
+                draft.finishSend(false)
             }
 
             override fun onResponse(call: Call, response: Response) {
-                 if (response.isSuccessful) {
-                     viewModelScope.launch { _events.emit(TopicDetailEvent.PostReplySuccess) }
-                     // Refresh to show new reply
-                     refresh()
-                 } else {
-                     _uiState.update { it.copy(error = "Failed to post reply: ${response.code}") }
-                 }
+                val success = response.use { it.confirmsReply() }
+                draft.finishSend(success)
+                if (success) {
+                    viewModelScope.launch {
+                        _events.emit(TopicDetailEvent.PostReplySuccess)
+                        refresh()
+                    }
+                }
             }
         })
     }
@@ -263,6 +273,7 @@ class TopicDetailViewModel : ViewModel() {
 
                           currentState.copy(
                               topic = topicHeader,
+                              hasLoaded = true,
                               replies = allReplies.toList(),
                               isLoading = false,
                               page = page,

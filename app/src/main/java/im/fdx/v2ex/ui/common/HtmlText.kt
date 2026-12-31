@@ -114,7 +114,8 @@ fun HtmlText(
                     spanned.setSpan(clickableSpan, start, end, Spannable.SPAN_EXCLUSIVE_EXCLUSIVE)
                 }
             }
-            textView.text = spanned
+            // HtmlCompat appends newlines after the last block. Keep spans and internal breaks.
+            textView.text = spanned.trimEnd('\n')
         },
         onRelease = { it.imageGetter?.clear() }
     )
@@ -260,6 +261,7 @@ object ClickableMovementMethod : LinkMovementMethod() {
             val link = buffer.getSpans(off, off, ClickableSpan::class.java)
             if (link.isNotEmpty()) {
                 if (action == MotionEvent.ACTION_UP) {
+                    Selection.removeSelection(buffer)
                     link[0].onClick(widget)
                 } else {
                     Selection.setSelection(

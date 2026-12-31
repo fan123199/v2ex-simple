@@ -352,4 +352,10 @@
     <string name="node_all_topics">All topics</string>
     <string name="referenced_reply_unavailable">The referenced reply is unavailable or has not loaded yet.</string>
     <string name="locate_referenced_reply">Go to this reply</string>
+    <string name="topic_new_replies">%1$d new</string>
+    <string name="reply_to_floor">Reply to #%1$d · @%2$s</string>
+    <string name="reply_to_user">Reply to @%1$s</string>
+    <string name="remove_reply_target">Remove recipient</string>
+    <string name="reply_send_failed">Reply not confirmed. Check the thread before retrying.</string>
+    <string name="return_to_reply">Back to #%1$d</string>
 </resources>

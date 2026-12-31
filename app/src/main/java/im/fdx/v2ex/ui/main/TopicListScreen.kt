@@ -1,6 +1,8 @@
 package im.fdx.v2ex.ui.main
 
 import im.fdx.v2ex.ui.node.NodeTopicItem
+import im.fdx.v2ex.ui.topic.topicReadHistory
+import im.fdx.v2ex.utils.UserStore
 import im.fdx.v2ex.data.model.Topic
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,9 +52,11 @@ fun TopicListScreen(
     enableAutoInit: Boolean = true,
     listState: LazyListState = rememberLazyListState()
 ) {
-    LaunchedEffect(tab, type, username, nodeName) {
+    val user by UserStore.user.collectAsState()
+    val account = user?.username.orEmpty()
+    LaunchedEffect(tab, type, username, nodeName, account) {
         if (enableAutoInit) {
-            viewModel.init(tab, type, username, nodeName)
+            viewModel.init(tab, type, username, nodeName, account)
         }
     }
 
@@ -106,6 +110,7 @@ fun TopicListScreen(
                             TopicItem(
                                 topic = topic,
                                 onClick = openTopic,
+                                newReplyCount = topicReadHistory.newReplies(account, topic.id, topic.replies ?: 0),
                                 onNodeClick = onNodeClick,
                                 onMemberClick = onMemberClick
                             )

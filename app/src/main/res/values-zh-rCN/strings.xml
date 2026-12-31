@@ -301,4 +301,10 @@
     <string name="node_all_topics">全部主题</string>
     <string name="referenced_reply_unavailable">对应评论暂未加载或已不可用</string>
     <string name="locate_referenced_reply">定位到这条评论</string>
+    <string name="topic_new_replies">新增 %1$d 条</string>
+    <string name="reply_to_floor">回复 #%1$d · @%2$s</string>
+    <string name="reply_to_user">回复 @%1$s</string>
+    <string name="remove_reply_target">取消回复对象</string>
+    <string name="reply_send_failed">未确认发送成功，草稿已保留。请刷新确认后再试。</string>
+    <string name="return_to_reply">返回 #%1$d</string>
 </resources>

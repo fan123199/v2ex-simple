@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -23,10 +24,14 @@ import im.fdx.v2ex.R
 @Composable
 fun TopicItem(
     topic: Topic,
+    newReplyCount: Int?,
     onClick: () -> Unit,
     onNodeClick: (String?) -> Unit,
     onMemberClick: (String?) -> Unit
 ) {
+    val newReplies = newReplyCount ?: 0
+    val replyColor = if (newReplies > 0) MaterialTheme.colorScheme.primary
+        else MaterialTheme.colorScheme.onSurfaceVariant
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -42,7 +47,8 @@ fun TopicItem(
             Text(
                 text = topic.title,
                 style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = if (newReplyCount == null) MaterialTheme.colorScheme.onSurface
+                    else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f),
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f).padding(end = 8.dp)
@@ -57,13 +63,13 @@ fun TopicItem(
                         painter = painterResource(id = R.drawable.ic_message_black_24dp),
                         contentDescription = null,
                         modifier = Modifier.size(14.dp),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        tint = replyColor
                     )
                     Spacer(modifier = Modifier.width(2.dp))
                     Text(
                         text = topic.replies.toString(),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = replyColor
                     )
                 }
             }
@@ -88,21 +94,37 @@ fun TopicItem(
 
             Spacer(modifier = Modifier.width(8.dp))
 
-            Text(
-                text = topic.member?.username ?: "",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.secondary
-            )
+            Row(
+                modifier = Modifier.weight(1f).padding(end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = topic.member?.username ?: "",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
+                )
 
-            Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(8.dp))
 
-            Text(
-                text = topic.showCreated(), 
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+                Text(
+                    text = topic.showCreated(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
 
-            Spacer(modifier = Modifier.weight(1f))
+                if (newReplies > 0) {
+                    Text(
+                        text = stringResource(R.string.topic_new_replies, newReplies),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(start = 8.dp)
+                    )
+                }
+            }
 
             if (!topic.node?.title.isNullOrEmpty()) {
                 Text(

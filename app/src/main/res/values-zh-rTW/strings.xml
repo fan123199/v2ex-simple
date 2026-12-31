@@ -288,4 +288,10 @@
     <string name="node_all_topics">全部主題</string>
     <string name="referenced_reply_unavailable">對應評論尚未載入或已無法查看</string>
     <string name="locate_referenced_reply">定位到這則評論</string>
+    <string name="topic_new_replies">新增 %1$d 則</string>
+    <string name="reply_to_floor">回覆 #%1$d · @%2$s</string>
+    <string name="reply_to_user">回覆 @%1$s</string>
+    <string name="remove_reply_target">取消回覆對象</string>
+    <string name="reply_send_failed">尚未確認傳送成功，已保留草稿。請重新整理確認後再試。</string>
+    <string name="return_to_reply">返回 #%1$d</string>
 </resources>

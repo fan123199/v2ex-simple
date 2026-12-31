@@ -24,6 +24,7 @@ import java.io.IOException
 import im.fdx.v2ex.data.network.Parser.Source.*
 import im.fdx.v2ex.data.model.Node
 import com.google.gson.Gson
+import com.google.gson.JsonParseException
 import com.google.gson.reflect.TypeToken
 import im.fdx.v2ex.data.model.Topic
 import okhttp3.HttpUrl
@@ -48,7 +49,11 @@ data class TopicListUiState(
     val token: String? = null
 )
 
-class TopicListViewModel : ViewModel() {
+class TopicListViewModel(
+    private val enqueueCall: (String, String?, Callback) -> Unit = { url, userAgent, callback ->
+        vCall(url, userAgent).enqueue(callback)
+    }
+) : ViewModel() {
 
     private val _uiState = MutableStateFlow(TopicListUiState())
     val uiState: StateFlow<TopicListUiState> = _uiState.asStateFlow()
@@ -56,10 +61,16 @@ class TopicListViewModel : ViewModel() {
     private var currentMode = FROM_HOME
     private var requestUrl = ""
     private var tab: String? = null
+    private var account: String? = null
     private var nodeName: String? = null
     private var username: String? = null
 
-    fun init(tab: String?, type: Int?, username: String?, nodeName: String?) {
+    fun init(tab: String?, type: Int?, username: String?, nodeName: String?, account: String = "") {
+        // The home pager keeps a ViewModel per tab. Preserve its pages when navigating back.
+        if (tab != null && tab == this.tab && account == this.account &&
+            (_uiState.value.isLoading || _uiState.value.topics.isNotEmpty())
+        ) return
+        this.account = account
         this.tab = tab
         this.nodeName = nodeName
         this.username = username
@@ -104,7 +115,7 @@ class TopicListViewModel : ViewModel() {
     }
 
     fun refresh() {
-        _uiState.update { it.copy(isLoading = true, page = 1, isEnd = false) }
+        _uiState.update { it.copy(isLoading = true, error = null, page = 1, isEnd = false) }
         fetchTopics(1, isRefresh = true)
     }
 
@@ -131,7 +142,7 @@ class TopicListViewModel : ViewModel() {
         }
 
         if (requestUrl == API_HEATED) {
-             fetchHeated(isRefresh)
+             fetchHeated()
              return
         }
 
@@ -151,7 +162,7 @@ class TopicListViewModel : ViewModel() {
         // Using OkHttp callback generic wrapper or just executing in IO scope if vCall is synchronous? 
         // vCall returns a Call. 
         
-        vCall(url, userAgent).enqueue(object : Callback {
+        enqueueCall(url, userAgent, object : Callback {
             override fun onFailure(call: Call, e: IOException) {
                 loge("fetchTopics onFailure (Network Error): ${e.message}")
                 _uiState.update { it.copy(isLoading = false, error = "Network Error: ${e.message}") }
@@ -225,22 +236,42 @@ class TopicListViewModel : ViewModel() {
         })
     }
 
-    private fun fetchHeated(isRefresh: Boolean) {
-         vCall(API_HEATED).enqueue(object : Callback {
+    private fun fetchHeated() {
+        enqueueCall(API_HEATED, null, object : Callback {
             override fun onFailure(call: Call, e: IOException) {
                 _uiState.update { it.copy(isLoading = false, error = e.message) }
             }
 
             override fun onResponse(call: Call, response: Response) {
-                 val str = response.body.string()
-                 val type = object : TypeToken<List<Topic>>() {}.type
-                 val topicList = Gson().fromJson<List<Topic>>(str, type)
-                 
-                 _uiState.update { 
-                     it.copy(topics = topicList, isLoading = false, page = 1) 
-                 }
+                try {
+                    val topics = response.use {
+                        if (!it.isSuccessful) {
+                            throw IOException("HTTP Error: ${it.code}")
+                        }
+                        val type = object : TypeToken<List<Topic?>>() {}.type
+                        val parsed = Gson().fromJson<List<Topic?>>(it.body.string(), type)
+                            ?: throw JsonParseException("Expected a topic array")
+                        parsed.map { topic ->
+                            topic ?: throw JsonParseException("Unexpected null topic")
+                        }
+                    }
+                    _uiState.update {
+                        it.copy(
+                            topics = topics,
+                            isLoading = false,
+                            error = null,
+                            page = 1,
+                            totalPage = 1,
+                            isEnd = true
+                        )
+                    }
+                } catch (e: Exception) {
+                    _uiState.update {
+                        it.copy(isLoading = false, error = e.message ?: "Failed to load hot topics")
+                    }
+                }
             }
-         })
+        })
     }
     fun favorNode() {
         val node = _uiState.value.node ?: return
@@ -249,7 +280,7 @@ class TopicListViewModel : ViewModel() {
         val action = if (isFavored) "unfavorite" else "favorite"
         val url = "$HTTPS_V2EX_BASE/$action/node/${node.id}?once=$token"
 
-        vCall(url).enqueue(object : Callback {
+        enqueueCall(url, null, object : Callback {
             override fun onFailure(call: Call, e: IOException) {
                 loge("favorNode onFailure: ${e.message}")
             }
@@ -272,7 +303,7 @@ class TopicListViewModel : ViewModel() {
         val action = if (isIgnored) "unignore" else "ignore"
         val url = "$HTTPS_V2EX_BASE/settings/$action/node/${node.id}?once=$token"
 
-        vCall(url).enqueue(object : Callback {
+        enqueueCall(url, null, object : Callback {
             override fun onFailure(call: Call, e: IOException) {
                 loge("ignoreNode onFailure: ${e.message}")
             }
@@ -349,7 +380,7 @@ class TopicListViewModel : ViewModel() {
 
         val url = urlBuilder.build().toString()
 
-        vCall(url).enqueue(object : Callback {
+        enqueueCall(url, null, object : Callback {
             override fun onFailure(call: Call, e: IOException) {
                  _uiState.update { it.copy(isLoading = false, error = e.message) }
             }
